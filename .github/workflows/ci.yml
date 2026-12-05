@@ -98,8 +98,8 @@ jobs:
           curl --fail --silent --show-error --location "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive" -o "$archive"
           printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$archive" | sha256sum --check -
           tar -xzf "$archive" gitleaks
-          git -C "$GITHUB_WORKSPACE" archive --format=zip --output=tracked.zip HEAD
-          ./gitleaks dir --no-banner --redact=100 --max-archive-depth=2 --max-decode-depth=1 tracked.zip
+          git -C "$GITHUB_WORKSPACE" archive --format=zip --output="$scan_dir/tracked.zip" HEAD
+          ./gitleaks dir --no-banner --redact=100 --max-archive-depth=2 --max-decode-depth=1 "$scan_dir/tracked.zip"
 
   dependency-audit:
     name: Audit every locked registry dependency
@@ -124,8 +124,12 @@ jobs:
           packages = [p for p in lock["package"] if "registry" in p["source"]]
           if not packages:
               raise SystemExit("No pinned registry packages to audit")
-          requirements = sorted(f"{p['name']}=={p['version']}" for p in packages)
+          requirements = []
+          for package in packages:
+              artefact = package.get("sdist") or package["wheels"][0]
+              requirements.append(f"{package['name']}=={package['version']} --hash={artefact['hash']}")
+          requirements.sort()
           Path(sys.argv[1]).write_text("\n".join(requirements) + "\n", encoding="utf-8")
           print(f"Auditing {len(requirements)} locked packages")
           PY
-          python -m pip_audit --disable-pip --no-deps -r "$RUNNER_TEMP/locked-requirements.txt"
+          python -m pip_audit --disable-pip --require-hashes -r "$RUNNER_TEMP/locked-requirements.txt"
